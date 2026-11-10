@@ -1,8 +1,9 @@
 import { Routes, Route, Link, useLocation, useNavigate, Navigate } from 'react-router-dom';
-import { LayoutDashboard, Package, ShoppingCart, Users, CreditCard, ChevronRight, ShieldCheck, Palette, LogOut, MessageSquare, Image as ImageIcon, MessageCircle, Info } from 'lucide-react';
+import { LayoutDashboard, Package, ShoppingCart, Users, CreditCard, ChevronRight, ShieldCheck, Palette, LogOut, MessageSquare, Image as ImageIcon, MessageCircle, Info, FolderTree } from 'lucide-react';
 import { PageHeader } from '@/components/PageHeader';
 import { AdminOverview } from './admin/AdminOverview';
 import { ProductManagement } from './admin/ProductManagement';
+import { CategoryManagement } from './admin/CategoryManagement';
 import { OrderManagement } from './admin/OrderManagement';
 import { ResellerManagement } from './admin/ResellerManagement';
 import { WithdrawalManagement } from './admin/WithdrawalManagement';
@@ -39,6 +40,7 @@ export function AdminDashboard() {
   const navItems = [
     { icon: LayoutDashboard, label: 'Overview', path: '/admin' },
     { icon: Package, label: 'Products', path: '/admin/products' },
+    { icon: FolderTree, label: 'Categories', path: '/admin/categories' },
     { icon: ShoppingCart, label: 'Orders', path: '/admin/orders' },
     { icon: Users, label: 'Resellers', path: '/admin/resellers' },
     { icon: CreditCard, label: 'Withdrawals', path: '/admin/withdrawals' },
@@ -104,6 +106,7 @@ export function AdminDashboard() {
         <Routes>
           <Route index element={<AdminOverview />} />
           <Route path="products" element={<ProductManagement />} />
+          <Route path="categories" element={<CategoryManagement />} />
           <Route path="orders" element={<OrderManagement />} />
           <Route path="resellers" element={<ResellerManagement />} />
           <Route path="withdrawals" element={<WithdrawalManagement />} />

@@ -11,6 +11,7 @@ import {
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { useShop } from '@/context/ShopContext';
+import { useCategories, normalizeCategory, slugifyCategory } from '@/hooks/useCategories';
 import { motion } from 'motion/react';
 
 const CATEGORIES = [
@@ -31,6 +32,20 @@ export function Home() {
   const [tagFilter, setTagFilter] = useState<string>('all');
   const [sortBy, setSortBy] = useState<string>('newest');
   const { settings } = useShop();
+  const { categories: liveCategories } = useCategories();
+
+  const CATEGORIES = useMemo(() => {
+    const iconForSlug = (slug: string) => {
+      if (slug.includes('women')) return User;
+      if (slug.includes('men')) return Users;
+      if (slug.includes('kid') || slug.includes('mother')) return Baby;
+      return Package;
+    };
+    return [
+      { id: 'all', label: 'All', icon: Package },
+      ...liveCategories.map(c => ({ id: c.slug, label: c.name, icon: iconForSlug(c.slug) })),
+    ];
+  }, [liveCategories]);
 
   const allTags = useMemo(() => {
     const tags = new Set<string>();
@@ -66,10 +81,12 @@ export function Home() {
     let result = products.filter(product => {
       const matchesSearch = product.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
                           product.category.toLowerCase().includes(searchQuery.toLowerCase());
-      const matchesCategory = activeCategory === 'all' || 
+      const prodCat = normalizeCategory(product.category);
+      const activeCatObj = CATEGORIES.find(c => c.id === activeCategory);
+      const matchesCategory = activeCategory === 'all' || prodCat === normalizeCategory(activeCategory) || slugifyCategory(product.category || '') === normalizeCategory(activeCategory) || (activeCatObj ? prodCat === normalizeCategory(activeCatObj.label) : false) ||
                             product.category.toLowerCase() === activeCategory.toLowerCase() ||
                             (activeCategory === 'women' && product.category.toLowerCase().includes('women')) ||
-                            (activeCategory === 'men' && product.category.toLowerCase().includes('men')) ||
+                            (activeCategory === 'men' && /\bmen/.test(product.category.toLowerCase())) ||
                             (activeCategory === 'kids' && (product.category.toLowerCase().includes('kids') || product.category.toLowerCase().includes('mother')));
       
       const matchesMinPrice = !minPrice || product.price >= Number(minPrice);

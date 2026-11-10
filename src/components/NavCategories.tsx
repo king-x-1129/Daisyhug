@@ -1,7 +1,8 @@
-import { useState, useRef, useEffect } from 'react';
+import { useState, useRef, useEffect, useMemo } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { ChevronDown, ChevronRight, LayoutGrid } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
+import { useCategories } from '@/hooks/useCategories';
 
 export interface NavCategory {
   label: string;
@@ -9,65 +10,31 @@ export interface NavCategory {
   children: { label: string; to: string }[];
 }
 
-/** Header category tree. `category` maps to Shop's category tabs; `q` drives the Shop search filter. */
-export const NAV_CATEGORIES: NavCategory[] = [
-  {
-    label: 'Women Corner',
-    to: '/shop?category=women',
-    children: [
-      { label: 'Dresses', to: '/shop?category=women&q=dress' },
-      { label: 'Bags & Clutches', to: '/shop?category=women&q=bag' },
-      { label: 'Jewellery', to: '/shop?category=women&q=jewel' },
-      { label: 'Beauty & Makeup', to: '/shop?category=women&q=beauty' },
-    ],
-  },
-  {
-    label: "Men's Fashion",
-    to: '/shop?category=men',
-    children: [
-      { label: 'Shirts', to: '/shop?category=men&q=shirt' },
-      { label: 'Watches', to: '/shop?category=men&q=watch' },
-      { label: 'Wallets', to: '/shop?category=men&q=wallet' },
-      { label: 'Grooming', to: '/shop?category=men&q=groom' },
-    ],
-  },
-  {
-    label: 'Kids & Mother',
-    to: '/shop?category=kids',
-    children: [
-      { label: 'Toys', to: '/shop?category=kids&q=toy' },
-      { label: 'Baby Care', to: '/shop?category=kids&q=baby' },
-      { label: 'Kids Clothing', to: '/shop?category=kids&q=cloth' },
-    ],
-  },
-  {
-    label: 'Electronics',
-    to: '/shop?q=electronic',
-    children: [
-      { label: 'Gadgets', to: '/shop?q=gadget' },
-      { label: 'Mobile Accessories', to: '/shop?q=mobile' },
-      { label: 'Audio & Earbuds', to: '/shop?q=earbuds' },
-    ],
-  },
-  {
-    label: 'Home & Kitchen',
-    to: '/shop?q=kitchen',
-    children: [
-      { label: 'Kitchen Tools', to: '/shop?q=kitchen' },
-      { label: 'Home Decor', to: '/shop?q=decor' },
-      { label: 'Storage & Organizers', to: '/shop?q=organizer' },
-    ],
-  },
-];
-
-/** Desktop: hover (or click/keyboard) to open a two-column mega dropdown. */
+/** Desktop: hover (or click/keyboard) to open a two-column mega dropdown backed by live Firestore categories. */
 export function CategoriesDropdown() {
+  const { categories } = useCategories();
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
   const location = useLocation();
   const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
+  const navCategories: NavCategory[] = useMemo(
+    () =>
+      categories.map((cat) => ({
+        label: cat.name,
+        to: `/shop?category=${encodeURIComponent(cat.slug)}`,
+        children: (cat.subcategories || []).map((sub) => ({
+          label: sub.label,
+          to: `/shop?category=${encodeURIComponent(cat.slug)}&q=${encodeURIComponent(sub.query)}`,
+        })),
+      })),
+    [categories]
+  );
+
   useEffect(() => setOpen(false), [location.pathname, location.search]);
+  useEffect(() => {
+    if (active >= navCategories.length) setActive(0);
+  }, [navCategories.length, active]);
 
   const openNow = () => {
     if (closeTimer.current) clearTimeout(closeTimer.current);
@@ -77,14 +44,18 @@ export function CategoriesDropdown() {
     closeTimer.current = setTimeout(() => setOpen(false), 150);
   };
 
-  const current = NAV_CATEGORIES[active];
+  const current = navCategories[active] || navCategories[0];
+
+  if (navCategories.length === 0) {
+    return null;
+  }
 
   return (
     <div className="relative" onMouseEnter={openNow} onMouseLeave={closeSoon}>
       <button
         type="button"
-        onClick={() => setOpen(o => !o)}
-        onKeyDown={e => e.key === 'Escape' && setOpen(false)}
+        onClick={() => setOpen((o) => !o)}
+        onKeyDown={(e) => e.key === 'Escape' && setOpen(false)}
         aria-haspopup="true"
         aria-expanded={open}
         className="flex items-center gap-1 px-3 py-2 rounded-xl text-sm font-bold text-slate-600 dark:text-slate-300 hover:text-indigo-600 dark:hover:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-950/50 transition-all"
@@ -94,7 +65,7 @@ export function CategoriesDropdown() {
       </button>
 
       <AnimatePresence>
-        {open && (
+        {open && current && (
           <motion.div
             initial={{ opacity: 0, y: 8 }}
             animate={{ opacity: 1, y: 0 }}
@@ -103,8 +74,8 @@ export function CategoriesDropdown() {
             className="absolute left-0 top-full pt-2 z-50"
           >
             <div className="flex w-[520px] bg-white dark:bg-slate-900 rounded-2xl shadow-2xl border border-slate-100 dark:border-slate-700 overflow-hidden">
-              <ul className="w-1/2 p-2 bg-slate-50/70 dark:bg-slate-800/50 border-r border-slate-100 dark:border-slate-700">
-                {NAV_CATEGORIES.map((cat, i) => (
+              <ul className="w-1/2 p-2 bg-slate-50/70 dark:bg-slate-800/50 border-r border-slate-100 dark:border-slate-700 max-h-[380px] overflow-y-auto">
+                {navCategories.map((cat, i) => (
                   <li key={cat.label}>
                     <Link
                       to={cat.to}
@@ -129,18 +100,24 @@ export function CategoriesDropdown() {
               </ul>
               <div className="w-1/2 p-4">
                 <p className="text-[10px] font-black text-slate-400 uppercase tracking-[0.2em] mb-3">{current.label}</p>
-                <ul className="space-y-1">
-                  {current.children.map(sub => (
-                    <li key={sub.label}>
-                      <Link
-                        to={sub.to}
-                        className="block px-3 py-2 rounded-lg text-sm font-semibold text-slate-600 dark:text-slate-300 hover:text-indigo-600 hover:bg-indigo-50 dark:hover:bg-indigo-950/50 transition-colors"
-                      >
-                        {sub.label}
-                      </Link>
-                    </li>
-                  ))}
-                </ul>
+                {current.children.length > 0 ? (
+                  <ul className="space-y-1">
+                    {current.children.map((sub) => (
+                      <li key={sub.label}>
+                        <Link
+                          to={sub.to}
+                          className="block px-3 py-2 rounded-lg text-sm font-semibold text-slate-600 dark:text-slate-300 hover:text-indigo-600 hover:bg-indigo-50 dark:hover:bg-indigo-950/50 transition-colors"
+                        >
+                          {sub.label}
+                        </Link>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="text-xs text-slate-400 px-3 py-2">
+                    Browse all products in {current.label}.
+                  </p>
+                )}
                 <Link to={current.to} className="inline-flex items-center gap-1 mt-4 px-3 text-xs font-black text-indigo-600 hover:underline">
                   Shop all {current.label} <ChevronRight className="w-3.5 h-3.5" />
                 </Link>
@@ -153,14 +130,32 @@ export function CategoriesDropdown() {
   );
 }
 
-/** Mobile: accordion list inside the hamburger drawer. */
+/** Mobile: accordion list inside the hamburger drawer backed by live Firestore categories. */
 export function MobileCategories({ onNavigate }: { onNavigate: () => void }) {
+  const { categories } = useCategories();
   const [expanded, setExpanded] = useState<string | null>(null);
+
+  const navCategories: NavCategory[] = useMemo(
+    () =>
+      categories.map((cat) => ({
+        label: cat.name,
+        to: `/shop?category=${encodeURIComponent(cat.slug)}`,
+        children: (cat.subcategories || []).map((sub) => ({
+          label: sub.label,
+          to: `/shop?category=${encodeURIComponent(cat.slug)}&q=${encodeURIComponent(sub.query)}`,
+        })),
+      })),
+    [categories]
+  );
+
+  if (navCategories.length === 0) {
+    return null;
+  }
 
   return (
     <div className="space-y-1">
       <p className="text-[10px] font-black text-slate-400 uppercase tracking-[0.2em] px-2 mb-3">Categories</p>
-      {NAV_CATEGORIES.map(cat => {
+      {navCategories.map((cat) => {
         const isOpen = expanded === cat.label;
         return (
           <div key={cat.label} className="rounded-2xl overflow-hidden">
@@ -186,7 +181,7 @@ export function MobileCategories({ onNavigate }: { onNavigate: () => void }) {
                     <Link to={cat.to} onClick={onNavigate} className="block px-3 py-2 rounded-lg text-sm font-black text-indigo-600">
                       All {cat.label}
                     </Link>
-                    {cat.children.map(sub => (
+                    {cat.children.map((sub) => (
                       <Link
                         key={sub.label}
                         to={sub.to}

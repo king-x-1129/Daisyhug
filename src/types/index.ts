@@ -202,3 +202,18 @@ export interface AboutUsContent {
   contactAddress?: string;
   updatedAt?: string;
 }
+
+
+export interface CategorySubItem {
+  label: string;
+  query: string;
+}
+
+export interface Category {
+  id: string;
+  name: string;
+  slug: string;
+  subcategories?: CategorySubItem[];
+  order: number;
+  createdAt?: string;
+}

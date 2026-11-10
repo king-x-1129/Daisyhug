@@ -3,6 +3,7 @@ import { collection, onSnapshot, addDoc, updateDoc, deleteDoc, doc, writeBatch, 
 import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
 import { db, storage } from '@/lib/firebase';
 import { Product, ProductVariant } from '@/types';
+import { useCategories, normalizeCategory } from '@/hooks/useCategories';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -37,6 +38,7 @@ export function ProductManagement() {
   const [selectedProductIds, setSelectedProductIds] = useState<Set<string>>(new Set());
   const [isBulkStockDialogOpen, setIsBulkStockDialogOpen] = useState(false);
   const [isBulkDeleteDialogOpen, setIsBulkDeleteDialogOpen] = useState(false);
+  const [bulkDeleteConfirmed, setBulkDeleteConfirmed] = useState(false);
   const [isSingleDeleteDialogOpen, setIsSingleDeleteDialogOpen] = useState(false);
   const [productToDelete, setProductToDelete] = useState<Product | null>(null);
   const [bulkStockValue, setBulkStockValue] = useState<string>('');
@@ -164,10 +166,15 @@ export function ProductManagement() {
     }
   };
   
+  const { categories: firestoreCategories } = useCategories();
+
   const categories = useMemo(() => {
-    const cats = new Set(products.map(p => p.category));
+    const cats = new Set<string>([
+      ...firestoreCategories.map(c => c.name),
+      ...products.map(p => p.category).filter(Boolean),
+    ]);
     return Array.from(cats).sort();
-  }, [products]);
+  }, [products, firestoreCategories]);
 
   const handleSort = (key: keyof Product | 'createdAt') => {
     let direction: 'asc' | 'desc' | null = 'asc';
@@ -186,7 +193,7 @@ export function ProductManagement() {
         p.description.toLowerCase().includes(search.toLowerCase()) ||
         (p.tags || []).some(tag => tag.toLowerCase().includes(search.toLowerCase()));
       
-      const matchesCategory = categoryFilter === 'all' || p.category === categoryFilter;
+      const matchesCategory = categoryFilter === 'all' || normalizeCategory(p.category) === normalizeCategory(categoryFilter);
       
       const matchesStock = stockFilter === 'all' || 
         (stockFilter === 'in-stock' && p.stock > (p.lowStockThreshold || 5)) ||
@@ -236,11 +243,19 @@ export function ProductManagement() {
     return products.filter(p => p.stock <= (p.lowStockThreshold || 5));
   }, [products]);
 
+  const allFilteredSelected =
+    filteredProducts.length > 0 &&
+    filteredProducts.every(p => selectedProductIds.has(p.id));
+
   const toggleSelectAll = () => {
-    if (selectedProductIds.size === filteredProducts.length) {
-      setSelectedProductIds(new Set());
+    if (allFilteredSelected) {
+      const next = new Set(selectedProductIds);
+      filteredProducts.forEach(p => next.delete(p.id));
+      setSelectedProductIds(next);
     } else {
-      setSelectedProductIds(new Set(filteredProducts.map(p => p.id)));
+      const next = new Set(selectedProductIds);
+      filteredProducts.forEach(p => next.add(p.id));
+      setSelectedProductIds(next);
     }
   };
 
@@ -262,21 +277,25 @@ export function ProductManagement() {
     }
 
     setIsBulkProcessing(true);
-    const batch = writeBatch(db);
-    
-    try {
-      selectedProductIds.forEach(id => {
-        const productRef = doc(db, 'products', id);
-        if (bulkStockMode === 'set') {
-          batch.update(productRef, { stock: value });
-        } else {
-          batch.update(productRef, { 
-            stock: increment(bulkStockMode === 'add' ? value : -value) 
-          });
-        }
-      });
+    const ids = Array.from(selectedProductIds);
+    const CHUNK_SIZE = 450;
 
-      await batch.commit();
+    try {
+      for (let i = 0; i < ids.length; i += CHUNK_SIZE) {
+        const chunk = ids.slice(i, i + CHUNK_SIZE);
+        const batch = writeBatch(db);
+        chunk.forEach(id => {
+          const productRef = doc(db, 'products', id);
+          if (bulkStockMode === 'set') {
+            batch.update(productRef, { stock: value });
+          } else {
+            batch.update(productRef, {
+              stock: increment(bulkStockMode === 'add' ? value : -value)
+            });
+          }
+        });
+        await batch.commit();
+      }
       toast.success(`Updated stock for ${selectedProductIds.size} products`);
       setIsBulkStockDialogOpen(false);
       setSelectedProductIds(new Set());
@@ -290,18 +309,23 @@ export function ProductManagement() {
   };
 
   const handleBulkDelete = async () => {
+    if (!bulkDeleteConfirmed) return;
     setIsBulkProcessing(true);
-    const batch = writeBatch(db);
+    const ids = Array.from(selectedProductIds);
+    const CHUNK_SIZE = 450;
 
     try {
-      selectedProductIds.forEach(id => {
-        const productRef = doc(db, 'products', id);
-        batch.delete(productRef);
-      });
-
-      await batch.commit();
+      for (let i = 0; i < ids.length; i += CHUNK_SIZE) {
+        const chunk = ids.slice(i, i + CHUNK_SIZE);
+        const batch = writeBatch(db);
+        chunk.forEach(id => {
+          batch.delete(doc(db, 'products', id));
+        });
+        await batch.commit();
+      }
       toast.success(`Deleted ${selectedProductIds.size} products`);
       setSelectedProductIds(new Set());
+      setBulkDeleteConfirmed(false);
       setIsBulkDeleteDialogOpen(false);
     } catch (error) {
       console.error("Bulk delete error:", error);
@@ -812,13 +836,15 @@ export function ProductManagement() {
             </div>
           </div>
         </div>
+        <div className="overflow-x-auto">
         <Table>
           <TableHeader className="bg-slate-50">
             <TableRow>
               <TableHead className="w-12">
                 <Checkbox 
-                  checked={selectedProductIds.size === filteredProducts.length && filteredProducts.length > 0}
+                  checked={allFilteredSelected}
                   onCheckedChange={toggleSelectAll}
+                  aria-label="Select all listed products"
                 />
               </TableHead>
               <TableHead className="font-bold">Image</TableHead>
@@ -959,6 +985,7 @@ export function ProductManagement() {
             ))}
           </TableBody>
         </Table>
+        </div>
       </div>
 
       {/* Bulk Actions Bar */}
@@ -968,14 +995,19 @@ export function ProductManagement() {
             initial={{ y: 100, opacity: 0 }}
             animate={{ y: 0, opacity: 1 }}
             exit={{ y: 100, opacity: 0 }}
-            className="fixed bottom-8 left-1/2 -translate-x-1/2 z-50 bg-slate-900 text-white px-6 py-4 rounded-2xl shadow-2xl flex items-center space-x-6 border border-slate-800"
+            className="fixed bottom-4 sm:bottom-8 left-1/2 -translate-x-1/2 z-50 w-[calc(100vw-2rem)] sm:w-auto max-w-3xl bg-slate-900 text-white px-4 sm:px-6 py-3.5 sm:py-4 rounded-2xl shadow-2xl flex flex-wrap items-center justify-between gap-3 sm:gap-6 border border-slate-800"
           >
             <div className="flex items-center space-x-2">
-              <CheckSquare className="w-5 h-5 text-indigo-400" />
-              <span className="font-bold">{selectedProductIds.size} Products Selected</span>
+              <CheckSquare className="w-5 h-5 text-indigo-400 shrink-0" />
+              <span className="font-bold text-sm sm:text-base">
+                {selectedProductIds.size} Selected
+                <span className="text-xs font-medium text-slate-400 ml-1.5">
+                  ({filteredProducts.length} listed / {products.length} total)
+                </span>
+              </span>
             </div>
-            <div className="h-6 w-px bg-slate-700" />
-            <div className="flex items-center space-x-3">
+            <div className="hidden sm:block h-6 w-px bg-slate-700" />
+            <div className="flex flex-wrap items-center gap-2 sm:gap-3">
               <Button 
                 onClick={() => setIsBulkStockDialogOpen(true)}
                 className="bg-indigo-600 hover:bg-indigo-700 h-10 rounded-xl px-4 text-sm font-bold"
@@ -1003,7 +1035,13 @@ export function ProductManagement() {
       </AnimatePresence>
 
       {/* Bulk Delete Confirmation Dialog */}
-      <Dialog open={isBulkDeleteDialogOpen} onOpenChange={setIsBulkDeleteDialogOpen}>
+      <Dialog
+        open={isBulkDeleteDialogOpen}
+        onOpenChange={(open) => {
+          setIsBulkDeleteDialogOpen(open);
+          if (!open) setBulkDeleteConfirmed(false);
+        }}
+      >
         <DialogContent className="rounded-3xl max-w-md">
           <DialogHeader>
             <div className="w-12 h-12 rounded-2xl bg-rose-100 flex items-center justify-center text-rose-600 mb-4">
@@ -1014,12 +1052,23 @@ export function ProductManagement() {
               Are you sure you want to delete <span className="font-bold text-rose-600">{selectedProductIds.size}</span> products? This action is permanent and cannot be undone.
             </DialogDescription>
           </DialogHeader>
+          <label className="flex items-start gap-3 p-3 rounded-xl bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800 cursor-pointer mt-2">
+            <input
+              type="checkbox"
+              checked={bulkDeleteConfirmed}
+              onChange={(e) => setBulkDeleteConfirmed(e.target.checked)}
+              className="mt-0.5 h-4 w-4 rounded border-rose-400 text-rose-600 focus:ring-rose-500"
+            />
+            <span className="text-xs font-semibold text-rose-900 dark:text-rose-200">
+              I understand this will permanently delete {selectedProductIds.size} selected products and cannot be undone.
+            </span>
+          </label>
           <DialogFooter className="gap-2 mt-6">
             <Button variant="outline" onClick={() => setIsBulkDeleteDialogOpen(false)} className="rounded-xl h-12 font-bold flex-grow">Cancel</Button>
             <Button 
               variant="destructive" 
               onClick={handleBulkDelete} 
-              disabled={isBulkProcessing} 
+              disabled={isBulkProcessing || !bulkDeleteConfirmed} 
               className="rounded-xl h-12 font-bold flex-grow"
             >
               {isBulkProcessing ? 'Deleting...' : 'Yes, Delete All'}

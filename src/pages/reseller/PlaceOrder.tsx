@@ -12,6 +12,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { toast } from 'sonner';
 import { useNavigate } from 'react-router-dom';
 import { Search, X, Check } from 'lucide-react';
+import { useCategories, normalizeCategory } from '@/hooks/useCategories';
 
 export function PlaceOrder() {
   const { user, profile } = useAuth();
@@ -30,6 +31,8 @@ export function PlaceOrder() {
   // Sliding Drawer States
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
+  const [selectedCategory, setSelectedCategory] = useState('all');
+  const { categories: liveCategories } = useCategories();
   
   // Temporary selection states inside the drawer
   const [tempProduct, setTempProduct] = useState<Product | null>(null);
@@ -86,7 +89,7 @@ export function PlaceOrder() {
     }
   }, [tempProduct]);
 
-  const filteredProducts = products.filter(p => 
+  const filteredProducts = products.filter(p => (selectedCategory === 'all' || normalizeCategory(p.category) === normalizeCategory(selectedCategory)) &&
     p.title.toLowerCase().includes(searchQuery.toLowerCase())
   );
 
@@ -536,6 +539,22 @@ export function PlaceOrder() {
             </div>
 
             {/* Search Input Bar */}
+            <div className="flex flex-wrap items-center gap-2 mb-3">
+              {['all', ...liveCategories.map(c => c.name)].map(catName => (
+                <button
+                  key={catName}
+                  type="button"
+                  onClick={() => setSelectedCategory(catName)}
+                  className={`px-3 py-1.5 rounded-full text-xs font-bold transition-all ${
+                    selectedCategory === catName
+                      ? 'bg-indigo-600 text-white shadow-sm'
+                      : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200'
+                  }`}
+                >
+                  {catName === 'all' ? 'All Categories' : catName}
+                </button>
+              ))}
+            </div>
             <div className="p-4 border-b border-slate-100 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 flex items-center gap-2">
               <Search className="w-4 h-4 text-slate-400 shrink-0 ml-2" />
               <input
